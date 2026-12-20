@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MC-Sentry</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px;
+    background: #0b0d10; color: #d7dde5;
+    font-family: ui-monospace, "JetBrains Mono", Consolas, monospace;
+    font-size: 13px; line-height: 1.55;
+  }
+  h1 { color: #6ff; margin: 0 0 4px; font-size: 20px; letter-spacing: .5px; }
+  .sub { color: #667; margin-bottom: 22px; }
+  .panel {
+    background: #12161c; border: 1px solid #1e242d;
+    border-radius: 6px; padding: 16px; margin-bottom: 16px;
+  }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  input[type=text], input[type=number] {
+    background: #0b0d10; color: #d7dde5;
+    border: 1px solid #2a323d; border-radius: 4px;
+    padding: 8px 10px; font: inherit;
+  }
+  input[type=text] { flex: 1; min-width: 240px; }
+  input[type=number] { width: 100px; }
+  button {
+    background: #1f3a52; color: #7ff; border: 1px solid #2f5a7a;
+    border-radius: 4px; padding: 8px 16px; font: inherit;
+    cursor: pointer; transition: .15s;
+  }
+  button:hover:not(:disabled) { background: #2a4d6d; }
+  button:disabled { opacity: .5; cursor: wait; }
+  label.chk { color: #8a94a3; user-select: none; cursor: pointer; }
+  .result { margin-top: 8px; }
+  .card {
+    background: #161b22; border-left: 3px solid #333;
+    padding: 10px 14px; margin: 8px 0; border-radius: 3px;
+  }
+  .sev-CRITICAL { border-left-color: #ff2d55; }
+  .sev-HIGH     { border-left-color: #ff7a18; }
+  .sev-MEDIUM   { border-left-color: #ffc400; }
+  .sev-LOW      { border-left-color: #8a94a3; }
+  .badge {
+    display: inline-block; padding: 1px 7px; border-radius: 3px;
+    font-size: 11px; font-weight: 700; letter-spacing: .5px;
+    margin-right: 6px;
+  }
+  .badge-CRITICAL { background: #ff2d55; color: #fff; }
+  .badge-HIGH     { background: #ff7a18; color: #fff; }
+  .badge-MEDIUM   { background: #ffc400; color: #111; }
+  .badge-LOW      { background: #8a94a3; color: #111; }
+  .kv { color: #8a94a3; }
+  .kv span { color: #d7dde5; }
+  .pill {
+    display: inline-block; padding: 2px 9px; margin: 3px 4px 0 0;
+    background: #1f2c3a; color: #9cd; border-radius: 11px; font-size: 12px;
+  }
+  .err { color: #ff5c5c; }
+  .ok  { color: #4ade80; }
+  .warn { color: #ffc400; }
+  .muted { color: #556; }
+  hr { border: 0; border-top: 1px solid #1e242d; margin: 18px 0; }
+  .section-title {
+    font-size: 11px; letter-spacing: 1.5px;
+    text-transform: uppercase; color: #556; margin-bottom: 8px;
+  }
+  #jarResult .card { border-left-color: #4a6; }
+</style>
+</head>
+<body>
+  <h1>MC-SENTRY</h1>
+  <div class="sub">Minecraft server inspector · CVE matcher · JAR analyzer</div>
+
+  <div class="panel">
+    <div class="section-title">External Scan</div>
+    <div class="row">
+      <input type="text" id="host" placeholder="play.example.com" autocomplete="off">
+      <input type="number" id="port" value="25565" min="1" max="65535">
+      <label class="chk"><input type="checkbox" id="aux" checked> probe aux ports</label>
+      <button id="scanBtn">Scan</button>
+    </div>
+  </div>
+
+  <div id="results"></div>
+
+  <hr>
+
+  <div class="panel">
+    <div class="section-title">Local JAR Scan</div>
+    <div class="row">
+      <input type="file" id="jarFile" accept=".jar">
+      <button id="jarBtn">Analyze JAR</button>
+    </div>
+    <div id="jarResult" class="result"></div>
+  </div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+async function runScan() {
+  const host = $('host').value.trim();
+  if (!host) { $('host').focus(); return; }
+  const btn = $('scanBtn');
+  btn.disabled = true; btn.textContent = 'Scanning...';
+  $('results').innerHTML = '<div class="muted">connecting...</div>';
+
+  try {
+    const res = await fetch('/api/scan', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        host, port: parseInt($('port').value) || 25565,
+        scan_ports: $('aux').checked
+      })
+    });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    renderReport(data);
+  } catch (e) {
+    $('results').innerHTML = `<div class="err">error: ${e.message}</div>`;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Scan';
+  }
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g,
+    c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function renderReport(d) {
+  const s = d.status;
+  const parts = [];
+
+  if (!s.reachable) {
+    parts.push('<div class="panel"><div class="err">Server unreachable — check host/port.</div></div>');
+    $('results').innerHTML = parts.join('');
+    return;
+  }
+
+  parts.push(`<div class="panel">
+    <div class="section-title">Server</div>
+    <div class="kv">Host: <span>${esc(d.host)}:${d.port}</span></div>
+    <div class="kv">Version: <span>${esc(s.version_name)}</span> (proto ${s.protocol})</div>
+    <div class="kv">MOTD: <span>${esc(s.motd)}</span></div>
+    <div class="kv">Players: <span>${s.players_online}/${s.players_max}</span></div>
+  </div>`);
+
+  if (d.plugins.length) {
+    parts.push(`<div class="panel">
+      <div class="section-title">Plugins (${d.plugins.length})</div>
+      ${d.plugins.map(p => `<span class="pill">${esc(p)}</span>`).join('')}
+    </div>`);
+  } else {
+    parts.push(`<div class="panel"><div class="section-title">Plugins</div>
+      <div class="muted">none detected — server may filter namespaces</div></div>`);
+  }
+
+  const auxOpen = Object.entries(d.aux_ports || {}).filter(([,v]) => v).map(([k]) => k);
+  if (auxOpen.length) {
+    parts.push(`<div class="panel">
+      <div class="section-title">Exposed Auxiliary Ports</div>
+      ${auxOpen.map(p => `<span class="pill">${esc(p)}</span>`).join('')}
+      <div class="warn" style="margin-top:8px">
+        ${auxOpen.includes('rcon') ? '! RCON open — weak-password risk<br>' : ''}
+        ${auxOpen.includes('dynmap') ? '! Dynmap web interface exposed' : ''}
+      </div>
+    </div>`);
+  }
+
+  if (d.findings.length) {
+    const order = {CRITICAL:0,HIGH:1,MEDIUM:2,LOW:3};
+    const sorted = [...d.findings].sort((a,b) => order[a.severity] - order[b.severity]);
+    parts.push(`<div class="panel">
+      <div class="section-title">Vulnerabilities (${sorted.length})</div>
+      ${sorted.map(f => `
+        <div class="card sev-${f.severity}">
+          <span class="badge badge-${f.severity}">${f.severity}</span>
+          <strong>${esc(f.cve)}</strong> — ${esc(f.plugin)}
+          <div style="margin-top:5px">${esc(f.description)}</div>
+          <div class="kv" style="margin-top:5px">Fixed in: <span>${esc(f.fixed_in)}</span></div>
+          <div class="kv">Via: <span>${esc(f.detected_via)}</span></div>
+        </div>
+      `).join('')}
+    </div>`);
+  } else {
+    parts.push(`<div class="panel"><div class="section-title">Vulnerabilities</div>
+      <div class="ok">No CVE matches from detected plugins.</div></div>`);
+  }
+
+  $('results').innerHTML = parts.join('');
+}
+
+async function runJarScan() {
+  const file = $('jarFile').files[0];
+  if (!file) return;
+  const btn = $('jarBtn');
+  btn.disabled = true; btn.textContent = 'Analyzing...';
+  $('jarResult').innerHTML = '<div class="muted">reading jar...</div>';
+
+  const fd = new FormData();
+  fd.append('file', file);
+
+  try {
+    const res = await fetch('/api/scanjar', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+
+    if (!data.findings.length) {
+      $('jarResult').innerHTML =
+        `<div class="ok">${esc(data.filename)}: no dangerous bytecode patterns.</div>`;
+    } else {
+      $('jarResult').innerHTML = `
+        <div class="section-title">Findings — ${esc(data.filename)}</div>
+        ${data.findings.map(f => `
+          <div class="card">
+            <strong>${esc(f.category)}</strong> — ${esc(f.detail)}
+            ${f.evidence ? `<div class="kv" style="margin-top:4px"><span>${esc(f.evidence)}</span></div>` : ''}
+          </div>
+        `).join('')}`;
+    }
+  } catch (e) {
+    $('jarResult').innerHTML = `<div class="err">error: ${e.message}</div>`;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Analyze JAR';
+  }
+}
+
+$('scanBtn').addEventListener('click', runScan);
+$('host').addEventListener('keydown', e => { if (e.key === 'Enter') runScan(); });
+$('jarBtn').addEventListener('click', runJarScan);
+</script>
+</body>
+</html>

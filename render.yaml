@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: mc-sentry
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn mc_sentry_web:app --bind 0.0.0.0:$PORT
+    envVars:
+      - key: FLASK_ENV
+        value: production

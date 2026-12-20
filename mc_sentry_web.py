@@ -379,12 +379,7 @@ def api_scanjar():
     findings = scan_jar_bytes(data, f.filename)
     return jsonify({"filename": f.filename, "findings": findings})
 
-
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--port", type=int, default=5000)
-    ap.add_argument("--debug", action="store_true")
-    args = ap.parse_args()
-    print(f"[+] MC-Sentry web UI: http://{args.host}:{args.port}")
-    app.run(host=args.host, port=args.port, debug=args.debug, threaded=True)
+    port = int(os.environ.get("PORT", 5000))
+    print(f"[+] MC-Sentry web UI: http://0.0.0.0:{port}")
+    app.run(host="0.0.0.0", port=port, threaded=True)
